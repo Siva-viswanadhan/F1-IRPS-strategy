@@ -54,6 +54,10 @@ def normalize(key: int, feeds: dict) -> list:
     for stint in feeds.get("stints", []):
         number = integer(stint["driver_number"])
         start = integer(stint["lap_start"])
+        # Monaco 2024 has opening sets with no completed laps. Keep the
+        # source observation but assign no tyre state to the empty interval.
+        if start == 1 and integer(stint["lap_end"], 0) == 0:
+            continue
         end = integer(stint["lap_end"], start)
         if end > 1000:
             raise ValueError("Invalid stint boundary")
