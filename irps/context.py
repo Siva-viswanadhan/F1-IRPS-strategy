@@ -96,7 +96,10 @@ def weather(timeline, t):
 class Context:
     """Build one index per event. Never share competitor state across races."""
 
-    def __init__(self, key, feeds, laps):
+    def __init__(self, key, feeds, laps, *, buffer=BUFFER):
+        if not numeric(buffer) or buffer < 0:
+            raise ValueError("Invalid timing buffer")
+        self.buffer = buffer
         self.key = key
         for rows in feeds.values():
             if any(r["session_key"] != key for r in rows):
@@ -167,10 +170,10 @@ class Context:
         if row["session_key"] != self.key:
             raise ValueError("Cross-session origin")
         start = stamp(row.get("start_utc"))
-        if start is None or row["lap_s"] <= BUFFER:
+        if start is None or row["lap_s"] <= self.buffer:
             return ({"weather_missing": 1}, {"flag_unknown": 1}, {"gap_missing": 1}, {})
         # Incomplete timing around restarts can make the inferred finish unreliable.
-        cutoff = start if row.get("sector_residual_s") is None else start + row["lap_s"] - BUFFER
+        cutoff = start if row.get("sector_residual_s") is None else start + row["lap_s"] - self.buffer
         w, when = weather(self.weather, cutoff)
         status, ending = self.control.state(cutoff)
         observed = self.control.overlap(start, cutoff)

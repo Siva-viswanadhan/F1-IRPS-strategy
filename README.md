@@ -74,4 +74,8 @@ See [Pace v2](PACE_V2.md) for replay instructions, input availability and the tw
 
 [Tyre v2](TYRE_V2.md) estimates the chance of a competitive pace-loss crossing over one to six laps. It records early stops and interruptions as censored observations and reports forecast coverage.
 
-The [frozen tyre evaluation](TYRE_V2.md#evaluate-later-races-with-the-frozen-model) scores later races without refitting and reports race-level uncertainty. Independent race results are pending.
+The [frozen tyre evaluation](TYRE_V2.md#evaluate-later-races-with-the-frozen-model) scores later races without refitting and reports race-level uncertainty. The seven-race check scored 1,661 dry observations. Wet conditions remain unvalidated.
+
+## Pit window and competitor forecasts
+
+[Pit v1](PIT.md) estimates the chance and conditional timing of a tyre-change visit. Its separate undercut and overcut calculations require explicit scenario assumptions. These experimental outputs do not select a strategy.

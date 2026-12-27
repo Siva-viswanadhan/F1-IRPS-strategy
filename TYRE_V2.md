@@ -91,3 +91,15 @@ interval for pooled Brier score from 2,000 whole-race bootstrap draws
 overlapping laps within each race but cannot correct informative censoring.
 Pit counts do not estimate competing stop risk. Independent soft and wet
 validation still requires new data.
+
+### Seven later races in 2025
+
+The saved C model used the original 1 s loss threshold and 0.50 alert cutoff. Reproduce with the sessions imported for [pit v1](PIT.md).
+
+```powershell
+python -m irps.tyre_life_eval --evaluate 9928 9920 9912 9904 9896 9869 9858
+```
+
+Hungary, Zandvoort, Monza, Baku, Singapore, Interlagos and Las Vegas contributed 2,229 supported origins. Of these, 568 were censored, including 210 pit interruptions. The 1,661 known outcomes yielded 247 hits, 130 false alarms and 271 misses. Precision was 65.5%, recall 47.7% and F1 0.552. Matched timing MAE was 2.40 laps. Brier score was 0.174 with a whole-race bootstrap interval of 0.131–0.208. Five-bin calibration error was 0.060.
+
+All scored observations were dry. Soft F1 was 0.410 on 57 observations, medium 0.585 on 729 and hard 0.530 on 875. The small soft sample and overlapping forecast windows limit interpretation. These races are later than the tyre development splits and also appear in the separate pit model experiments.
