@@ -24,3 +24,18 @@ Each data field carries its source, unit, timestamp, transformation and evidence
 ## Evidence required for release
 
 Compare with simple baselines on later, untouched races. Publish per-event errors and uncertainty, including failures. Check observed strategies before exploring alternatives. A replay can check actual outcomes. It cannot reveal the true outcome of a strategy never run. Require replay and shadow operation before any live advisory use.
+
+## Project history
+
+Browse the [commit history](https://github.com/Siva-viswanadhan/F1-IRPS-strategy/commits/main/) to see what changed. Select a commit to see the exact edits. Open any file on GitHub and choose **History** to follow that file alone.
+
+A commit saves a local snapshot. A push sends saved commits to GitHub. Unsaved edits and ignored files stay out of that history.
+
+To check your local copy in PowerShell from the project folder, run these read-only commands.
+
+```powershell
+git status -sb
+git log --oneline -10
+```
+
+The first command lists pending changes and branch status. The second shows the ten most recent commits, newest first.
