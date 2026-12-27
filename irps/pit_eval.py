@@ -64,6 +64,11 @@ def collect(path, life, *, distances=None, history=None, exclude_cars=None):
         if [r["key"] for r in ordered[:2]] != anchors:
             raise ValueError("Evaluation must follow the final pit test race")
         races = ordered[2:]
+    return _collect_races(path, life, distances, history, races, exclude_cars)
+
+
+def _collect_races(path, life, distances, history, races, exclude_cars=None):
+    """Shared replay after the caller validates its own chronological protocol."""
     visits, samples, replay, audit = [], [], [], {}
     with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
