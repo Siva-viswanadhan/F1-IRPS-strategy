@@ -1,0 +1,2 @@
+# Continuing F1-IRPS
+Read README.md, SPECIFICATION.md and ROADMAP.md before working on this project. Use the project record to resume. Update it with completed work, evidence, open questions and next lesson. Preserve the learning sequence in section 9. Teach before coding. Do not mark learning complete without evidence. Verify regulations for the event and distinguish public observations from estimates. Keep prediction, simulation and optimization separate.
