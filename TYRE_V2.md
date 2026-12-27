@@ -66,3 +66,28 @@ The full archive contains 16,425 laps and 813 identified sets. Endings include 5
 All 364 scored origins were dry. Test lap coverage included 607 intermediate laps, 277 SC and 93 VSC observations. No wet, VSC or restart performance can be inferred from this. The archive contains only 17 full-wet laps. Per-session exclusions, wet counts and race-control status are in metrics.json.
 
 Next freeze the selected model and test additional independent events with enough soft and mixed-weather exposure. Estimate competing stop risk and race-level uncertainty before treating any threshold as actionable.
+
+## Evaluate later races with the frozen model
+
+Keep the three original test races in the history database for date checks.
+Import new Grand Prix sessions after Silverstone 2025 with the feeds shown
+above. For example, in PowerShell, set `$sessions` to an array of new session
+keys and run the following commands with a trusted local v2 bundle.
+
+```powershell
+python -m irps --sessions @sessions --include pit stints weather race_control position intervals session_result
+python -m irps.tyre_life_eval --evaluate @sessions > holdout.json
+```
+
+The evaluator uses the saved model, compounds, loss threshold and alert cutoff.
+It rejects reused sessions and earlier dates. It may fetch missing feeds.
+The JSON separates unsupported landmarks from supported origins and records
+pit interruptions as censored outcomes. Session, weather and compound scores
+use only known six-lap outcomes. Weather describes the forecast origin.
+
+With at least three scored races, the report includes a 95% percentile
+interval for pooled Brier score from 2,000 whole-race bootstrap draws
+(seed 42). Small race samples give unstable intervals. Resampling preserves
+overlapping laps within each race but cannot correct informative censoring.
+Pit counts do not estimate competing stop risk. Independent soft and wet
+validation still requires new data.

@@ -73,3 +73,5 @@ See [Pace v2](PACE_V2.md) for replay instructions, input availability and the tw
 [Tyre v1](TYRE.md) estimates short-horizon competitive pace loss from observed stints. The experimental threshold-crossing estimates have limited coverage and are unsuitable for pit decisions.
 
 [Tyre v2](TYRE_V2.md) estimates the chance of a competitive pace-loss crossing over one to six laps. It records early stops and interruptions as censored observations and reports forecast coverage.
+
+The [frozen tyre evaluation](TYRE_V2.md#evaluate-later-races-with-the-frozen-model) scores later races without refitting and reports race-level uncertainty. Independent race results are pending.

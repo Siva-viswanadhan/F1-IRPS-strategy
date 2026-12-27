@@ -40,14 +40,23 @@ def termination(group, last, result, following=None):
     return "data_end"
 
 
-def collect(root, v1, threshold):
+def collect(root, v1, threshold, holdout=None):
     """Reuse v1 views and decorate only newly imported sessions."""
     source = OpenF1(root)
     db_path = root/"processed/history.sqlite3"
-    races = dataset(db_path, KEYS + EXTRA)
-    if [r["key"] for r in races] != KEYS + EXTRA:
-        raise ValueError("Unexpected race order")
-    previous = pq.read_table(V1/"laps.parquet").to_pylist()
+    if holdout is None:
+        races = dataset(db_path, KEYS + EXTRA)
+        if [r["key"] for r in races] != KEYS + EXTRA:
+            raise ValueError("Unexpected race order")
+        previous = pq.read_table(V1/"laps.parquet").to_pylist()
+    else:
+        if not holdout or set(holdout).intersection(KEYS + EXTRA):
+            raise ValueError("Provide new races outside all original splits")
+        # Include the original test races as chronological anchors only.
+        ordered = dataset(db_path, EXTRA + list(holdout))
+        if [r["key"] for r in ordered[:len(EXTRA)]] != EXTRA:
+            raise ValueError("Holdout races must follow the original test period")
+        races = ordered[len(EXTRA):]
     labels, audit, replay = [], {}, []
     with closing(sqlite3.connect(db_path.resolve().as_uri()+"?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
@@ -55,8 +64,8 @@ def collect(root, v1, threshold):
             key = race["key"]
             results, meta = source.get("session_result", session_key=key)
             result = {r["driver_number"]: r for r in results}
-            if key in EXTRA:
-                rows = [dict(r, circuit=race["circuit"], season=2025) for r in db.execute(
+            if holdout is not None or key in EXTRA:
+                rows = [dict(r, circuit=race["circuit"], season=int(race["start"][:4])) for r in db.execute(
                     "SELECT * FROM laps WHERE session_key=? ORDER BY driver_number,lap_number", (key,))]
                 prev = {}
                 for r in rows:
@@ -170,9 +179,47 @@ def train(out, threshold):
     print(selected, counts, cutoffs)
 
 
+def frozen_report(bundle, labels, audit):
+    """Evaluate only the saved arm and cutoff, retaining zero-coverage races."""
+    arm = bundle["selected"]
+    cutoff = bundle["cutoffs"][arm]
+    rows = [r for r in labels if r["compound"] in bundle["compounds"]]
+    pred = curves(bundle["models"][arm], arm, rows) if rows else []
+
+    def summarize(pairs):
+        group = [r for r, _ in pairs]
+        return dict(origins=len(group), outcomes=Counter(r["reason"] for r in group),
+                    **stats(group, [p for _, p in pairs], cutoff))
+
+    report = dict(version=VERSION, selected=arm, cutoff=cutoff, threshold=bundle["threshold"],
+                  unsupported=Counter(r["compound"] for r in labels
+                                      if r["compound"] not in bundle["compounds"]),
+                  audit=audit, overall=summarize(list(zip(rows, pred))))
+    for field in ("session", "compound", "weather"):
+        groups = defaultdict(list)
+        if field == "session":
+            groups.update({key: [] for key in audit})
+        for r, p in zip(rows, pred):
+            groups[r[field]].append((r, p))
+        report[field] = {k: summarize(v) for k, v in groups.items()}
+
+    # Resample entire races to preserve overlapping windows and shared conditions.
+    scored = [v for v in report["session"].values() if v["n"]]
+    report["scored_races"] = len(scored)
+    report["brier_interval_95"] = None
+    if len(scored) >= 3:
+        weights = np.array([v["n"] for v in scored])
+        losses = weights * np.array([v["brier"] for v in scored])
+        draws = np.random.default_rng(42).integers(len(scored), size=(2000, len(scored)))
+        scores = losses[draws].sum(axis=1) / weights[draws].sum(axis=1)
+        report["brier_interval_95"] = np.quantile(scores, [.025, .975]).tolist()
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--evaluate", nargs="+", type=int, metavar="SESSION")
     mode.add_argument("--train", action="store_true")
     mode.add_argument("--predict", nargs=3, type=int, metavar=("SESSION", "CAR", "LAP"))
     parser.add_argument("--threshold", type=float)
@@ -186,6 +233,13 @@ def main():
     else:
         if args.threshold is not None:
             parser.error("Threshold changes require retraining in a separate directory")
+        if args.evaluate:
+            bundle = joblib.load(args.out/"model.joblib")
+            if bundle["version"] != VERSION:
+                parser.error("Incompatible tyre model version")
+            labels, audit, _ = collect(Path("data"), bundle["v1"], bundle["threshold"], args.evaluate)
+            print(json.dumps(frozen_report(bundle, labels, audit), allow_nan=False, indent=2))
+            return
         key, car, lap = args.predict
         with (args.out/"replay.jsonl").open(encoding="utf8") as f:
             rows = [r for r in map(json.loads, f) if r["session_key"] == key
