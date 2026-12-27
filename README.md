@@ -67,3 +67,7 @@ The first command lists pending changes and branch status. The second shows the 
 ## Context-aware pace experiments
 
 See [Pace v2](PACE_V2.md) for replay instructions, input availability and the two-season comparison, and [v1 error analysis](PACE_ERRORS.md) for the original failure cases.
+
+## Tyre intelligence
+
+[Tyre v1](TYRE.md) estimates short-horizon competitive pace loss from observed stints. The experimental threshold-crossing estimates have limited coverage and are unsuitable for pit decisions.
