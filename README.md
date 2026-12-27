@@ -1,12 +1,36 @@
-# F1-IRPS
+# F1 Intelligent Race Strategy and Prediction System
 
-F1 Intelligent Race Strategy and Prediction System
+Historical data engine for race analysis. The first working release imports [OpenF1](https://openf1.org/docs/) session data into SQLite and exports typed lap records to Parquet. It produces no forecasts or strategy advice yet.
 
-Read the [original specification](SPECIFICATION.md), [18-phase plan](ROADMAP.md) and [first engineering lesson](01-race-decisions.md).
+## Run from the repository root
 
-## Project record
+Use a Python environment with the dependencies below. Local verification used Python 3.9.0 on Windows. The commands work in a VS Code terminal.
 
-Phase 1 is open. Lesson 1 covers decision timing and pit loss. Next, review the learner's decision sheet, then work through weekend formats, grid formation and classification. No software, fitted models, live feeds or validated recommendations yet.
+```powershell
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+python -m irps --year 2024
+python -m irps --sessions 9472 --include stints pit weather race_control session_result position intervals
+python -m irps --sessions 9472
+```
+
+Season discovery lists session IDs, UTC starts as supplied, locations and session names. Pass space-separated IDs for sequential backfills. Each session commits separately. A failure stops the batch. Rerun to reuse cached responses. Add --refresh to request new data, or --data PATH to isolate an experiment. Run one writer per data directory.
+
+## Data contract
+
+- **Raw** — data/raw contains response bytes by SHA-256 and the latest retrieval metadata per query. HTTP timeouts, bounded retries, rate-limit backoff and a 16 MiB response cap apply. Empty feeds fail explicitly. Choose only feeds available for the session.
+- **Database** — data/processed/history.sqlite3 contains laps keyed by session, driver number and lap. Sources records URLs, retrieval times, hashes and counts. Observations holds distinct supporting records as JSON. Previously included feeds remain enabled on subsequent imports.
+- **Analytics** — data/processed/laps-9472.parquet is the Bahrain example. Durations use seconds. Timestamps are UTC strings. Tyre age counts laps before this lap, derived from initial age plus distance through the stint. Missing inputs remain null. Pit entry is inferred from the reported pit lap. Lane duration is neither stationary time nor net loss.
+- **Recovery** — SQLite is authoritative. If Parquet replacement fails after database commit, close readers and rerun. Invalid cached source records may require --refresh. Generated data stays local.
+- **Scope** — Historical joins use final records and may contain corrections. Do not use them as live features. Availability timestamps, feed-specific validation beyond core timing and identity checks, and completeness checks against official classifications remain open.
+
+## Verified example
+
+Bahrain 2024, session 9472. The local snapshot contains 20 drivers, 1,129 laps, 63 stints and 43 pit visits. All lap times are present. The 1,127 complete sector sums agree with lap times to the nearest microsecond. Two laps lack full splits. Car 11 stopped on laps 12 and 36, consistent with the [FIA summary](https://www.fia.com/sites/default/files/2024_01_brn_f1_r0_timing_racepitstopsummary_v01.pdf). The providers report different duration precision. No values were substituted.
+
+The cached reimport reproduced all SQLite rows in Parquet. Next work is multi-event reconciliation, including retirements, incomplete stints and missing feeds, before building pace features.
+
+[Active engineering instructions](DEVELOPMENT.md) · [System specification](SPECIFICATION.md) · [Historical curriculum](ROADMAP.md) · [Pit timing example](01-race-decisions.md)
 
 ## System design
 
