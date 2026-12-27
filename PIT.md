@@ -74,4 +74,37 @@ irps.pit.compare_rival accepts two aligned driver prefixes plus explicit scenari
 
 The comparison spans three lap equivalents. Each car uses one old and one fresh lap plus one warm-up penalty. The crossover lap uses fresh versus old for the undercut and old versus fresh for the overcut. Add the original gap and own-minus-rival net pit and traffic costs. Negative final gap means ahead in that scenario. The caller supplies fresh pace, warm-up seconds, differential costs and a symmetric uncertainty allowance. Lane time alone cannot establish net pit loss. No measured rejoin forecast, passing model or empirically calibrated counterfactual success probability is available. These calculations were unit tested only.
 
-Next freeze the models and validate phase- and compound-specific calibration on additional races, especially hard stints, wet transitions and neutralisations. Evaluate one alert per physical stop alongside rolling-origin metrics.
+## Frozen evaluation and distinct stops
+
+Use a trusted pit-v1 bundle and keep São Paulo (9869) and Las Vegas (9858)
+in SQLite as chronological anchors. Import later races with the same feeds
+as above. Supply each session key and its scheduled lap count before
+examining results. For example, with PowerShell variables set for two races,
+
+```powershell
+python -m irps --sessions $race1 $race2 --include pit stints weather race_control position intervals session_result
+python -m irps.pit_eval --evaluate $race1 $laps1 --evaluate $race2 $laps2 > pit-holdout.json
+```
+
+The command rejects repeated keys, earlier development sessions and races
+through Las Vegas. It reads the saved priors, tyre models, five pit models,
+calibrators and alert cutoffs without refitting or replacing artifacts.
+Progress goes to stderr. The JSON includes source hashes and counts per race.
+Rolling six-lap metrics retain the original complete-case scoring rules.
+Compare calibration bins, Brier scores and counts by phase, compound, race,
+control condition and rainfall at the origin. Rainfall alone cannot identify
+a wet transition.
+
+Each model's `stops` section uses the first alert per car and race. A warning
+covers the next six laps or the remaining scheduled distance, whichever is
+shorter. Further warnings are suppressed through the last covered lap.
+A recorded pit entry resets suppression for subsequent origins. A confirmed
+change within the window counts once by session, car and pit lap. Median lead
+uses the first warning. Fully observed windows without a change count as false
+alerts. Interrupted windows are censored and excluded from precision.
+
+Recall uses distinct changes with at least one eligible forecast origin.
+Uncovered changes are reported separately. Changes are inferred from stints,
+so physical tyre identity remains uncertain. These alert rules have synthetic
+test coverage only. Next measure performance on independent later races,
+especially hard stints, wet transitions and neutralisations.

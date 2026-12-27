@@ -3,6 +3,7 @@
 import argparse
 import json
 import sqlite3
+import sys
 from collections import Counter, defaultdict
 from contextlib import closing
 from pathlib import Path
@@ -46,19 +47,30 @@ def read(db, key, name):
         "SELECT payload FROM observations WHERE session_key=? AND endpoint=?", (key, name))]
 
 
-def collect(path, life):
+def collect(path, life, *, distances=None, history=None):
     """Construct origin-only predictors and separate retrospective visit records."""
-    races = dataset(path, list(DISTANCE))
-    if [r["key"] for r in races] != list(DISTANCE):
-        raise ValueError("Check session chronology")
+    if distances is None:
+        distances = DISTANCE
+        races = dataset(path, list(distances))
+        if [r["key"] for r in races] != list(distances):
+            raise ValueError("Check session chronology")
+    else:
+        if history is None or not distances or set(distances).intersection([*KEYS, *DISTANCE]):
+            raise ValueError("Require frozen history and unseen sessions")
+        anchors = list(DISTANCE)[-2:]
+        ordered = dataset(path, anchors + list(distances))
+        if [r["key"] for r in ordered[:2]] != anchors:
+            raise ValueError("Evaluation must follow the final pit test race")
+        races = ordered[2:]
     visits, samples, replay, audit = [], [], [], {}
     with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
-        history = priors(db)
+        if history is None:
+            history = priors(db)
         for race in races:
             k = race["key"]
-            distance = DISTANCE[k]
-            rows = [dict(r, season=2025, circuit=race["circuit"]) for r in db.execute(
+            distance = distances[k]
+            rows = [dict(r, season=int(race["start"][:4]), circuit=race["circuit"]) for r in db.execute(
                 "SELECT * FROM laps WHERE session_key=? ORDER BY driver_number,lap_number", (k,))]
             groups = defaultdict(list)
             feeds = {f: read(db, k, f) for f in FEEDS}
@@ -115,7 +127,7 @@ def collect(path, life):
                                         availability="available" if "life_p" in state["x"] else "missing"))
             audit[k] = dict(laps=len(rows), visits=quality, rejected=rejected, outcomes=outcomes,
                             raw_visits=len(pits), sources=race["hashes"], start=race["start"])
-            print(k, quality, outcomes, flush=True)
+            print(k, quality, outcomes, flush=True, file=sys.stderr)
     return history, samples, visits, replay, audit
 
 
@@ -165,12 +177,73 @@ def metrics(rows, pred, cutoff, horizon=H):
 
 def score(rows, pred, cutoff):
     result = {"overall": metrics(rows, pred, cutoff)}
-    for field in ("driver", "team", "condition", "compound", "phase", "availability", "circuit"):
+    fields = ["driver", "team", "condition", "compound", "phase", "availability", "circuit", "session"]
+    if rows and "weather" in rows[0]:
+        fields.append("weather")
+    for field in fields:
         groups = defaultdict(list)
         for i, r in enumerate(rows):
             groups[r[field] if field in r else r["x"][field]].append(i)
         result[field] = {k: metrics([rows[i] for i in ii], pred[ii], cutoff) for k, ii in groups.items()}
     return result
+
+
+def stop_metrics(rows, pred, cutoff, visits):
+    """Issue one alert per window per car, resetting after a recorded visit."""
+    changes = {(v["session"], v["car"], v["lap"]) for v in visits if v["kind"] == "change"}
+    last_visit = defaultdict(list)
+    for v in visits:
+        last_visit[v["session"], v["car"]].append(v["lap"])
+    eligible, hits, expiry = set(), {}, {}
+    false = censored = suppressed = 0
+    for r, curve in sorted(zip(rows, pred), key=lambda pair: pair[0]["lap"]):
+        car = r["session"], r["car"]
+        lap = r["lap"]
+        horizon = min(H, r["x"]["remaining"])
+        positive = r["event"] and r["n"] <= horizon
+        if positive:
+            stop = (*car, lap+r["n"])
+            if stop not in changes:
+                raise ValueError("Positive origin without confirmed visit")
+            eligible.add(stop)
+        if curve[horizon-1] < cutoff:
+            continue
+        previous = expiry.get(car)
+        if previous and lap <= previous[1] and not any(
+                previous[0] < visit <= lap for visit in last_visit[car]):
+            suppressed += 1
+            continue
+        expiry[car] = lap, lap+horizon
+        if positive:
+            hits.setdefault(stop, r["n"])
+        elif r["n"] >= horizon:
+            false += 1
+        else:
+            censored += 1
+    n = len(hits)
+    return dict(changes=len(changes), eligible=len(eligible), uncovered=len(changes-eligible),
+                hits=n, missed=len(eligible)-n, false=false, censored=censored, suppressed=suppressed,
+                precision=n/(n+false) if n+false else None, recall=n/len(eligible) if eligible else None,
+                median_lead_laps=median(hits.values()) if hits else None)
+
+
+def evaluate(bundle, distances):
+    """Use saved models, calibration, cutoffs and priors without any fitting."""
+    if bundle["version"] != VERSION:
+        raise ValueError("Incompatible pit bundle")
+    _, rows, visits, _, audit = collect(Path("data/processed/history.sqlite3"), bundle["life"],
+                                        distances=distances, history=bundle["history"])
+    for r in rows:
+        r["weather"] = {0: "dry", 1: "rain"}.get(r["x"].get("rainfall"), "missing")
+    results = {}
+    for arm in ARMS:
+        cutoff = bundle["cutoffs"][arm]
+        pred = curves(bundle["models"][arm], arm, rows) if rows else np.empty((0, H))
+        result = score(rows, pred, cutoff)
+        result.update(cutoff=cutoff, stops=stop_metrics(rows, pred, cutoff, visits))
+        results[arm] = result
+    return dict(version=VERSION, selected=bundle["selected"], distances=distances,
+                audit=audit, results=results)
 
 
 def train():
@@ -213,12 +286,20 @@ def train():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--evaluate", nargs=2, type=int, action="append", metavar=("SESSION", "LAPS"))
     mode.add_argument("--train", action="store_true")
     mode.add_argument("--predict", type=int, nargs=3, metavar=("SESSION", "CAR", "LAP"))
     parser.add_argument("--competitor", action="store_true")
     parser.add_argument("--horizon", type=int, default=H)
     args = parser.parse_args()
-    if args.train:
+    if args.evaluate:
+        distances = dict(args.evaluate)
+        if len(distances) != len(args.evaluate) or any(k <= 0 or d <= 0 for k, d in args.evaluate):
+            parser.error("Use distinct sessions and positive scheduled lap counts")
+        if args.competitor or args.horizon != H:
+            parser.error("Evaluation scores all models at six laps")
+        print(json.dumps(evaluate(joblib.load(OUT/"model.joblib"), distances), indent=2, allow_nan=False))
+    elif args.train:
         train()
     else:
         key, car, lap = args.predict
