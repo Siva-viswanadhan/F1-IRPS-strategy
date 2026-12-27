@@ -47,8 +47,10 @@ def read(db, key, name):
         "SELECT payload FROM observations WHERE session_key=? AND endpoint=?", (key, name))]
 
 
-def collect(path, life, *, distances=None, history=None):
+def collect(path, life, *, distances=None, history=None, exclude_cars=None):
     """Construct origin-only predictors and separate retrospective visit records."""
+    if exclude_cars and distances is None:
+        raise ValueError("Exclusions are for diagnostic holdouts only")
     if distances is None:
         distances = DISTANCE
         races = dataset(path, list(distances))
@@ -73,7 +75,10 @@ def collect(path, life, *, distances=None, history=None):
             rows = [dict(r, season=int(race["start"][:4]), circuit=race["circuit"]) for r in db.execute(
                 "SELECT * FROM laps WHERE session_key=? ORDER BY driver_number,lap_number", (k,))]
             groups = defaultdict(list)
-            feeds = {f: read(db, k, f) for f in FEEDS}
+            omit = (exclude_cars or {}).get(k, ())
+            rows = [r for r in rows if r["driver_number"] not in omit]
+            feeds = {f: [r for r in read(db, k, f) if f not in ("position", "intervals")
+                         or r["driver_number"] not in omit] for f in FEEDS}
             if not all(feeds.values()):
                 raise ValueError(f"Incomplete context for {k}")
             ctx = Context(k, feeds, [r for r in rows if valid(r)], buffer=15)

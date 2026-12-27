@@ -80,4 +80,4 @@ The [frozen tyre evaluation](TYRE_V2.md#evaluate-later-races-with-the-frozen-mod
 
 [Pit v1](PIT.md) estimates the chance and conditional timing of a tyre-change visit. Its separate undercut and overcut calculations require explicit scenario assumptions. These experimental outputs do not select a strategy.
 
-[Frozen pit evaluation](PIT.md#frozen-evaluation-and-distinct-stops) reports calibration by race and subgroup alongside distinct tyre-change alerts. Later-race results are pending.
+[Frozen pit evaluation](PIT.md#frozen-evaluation-and-distinct-stops) reports calibration by race and subgroup alongside distinct tyre-change alerts. The [independent validation](PIT_INDEPENDENT_VALIDATION.md) covers seven later events. Four passed the strict event and timing checks. Low distinct-stop recall and frequent false alerts limit simulation use.
